@@ -26,6 +26,7 @@ check "root has nologin shell"               run_root 'grep -Eq "^root:.*:/usr/s
 check "no 'ubuntu' login user"               run '! grep -q "^ubuntu:" /etc/passwd'
 check "/etc/shadow not readable by nonroot"  run '! cat /etc/shadow'
 check "machine-id is empty"                  run 'test ! -s /etc/machine-id'
+check "no unmanaged pebble binary"           run '! test -e /usr/bin/pebble'
 check "CA bundle present"                    run 'test -s /etc/ssl/certs/ca-certificates.crt'
 check "dpkg database kept (for SBOM/scans)"  run 'test -s /var/lib/dpkg/status'
 check "no apt lists/cache baked in"          run 'test -z "$(ls -A /var/lib/apt/lists 2>/dev/null | grep -v lock)"'

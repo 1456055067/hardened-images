@@ -105,6 +105,13 @@ if [ "$STAGE" = "base" ]; then
     /etc/login.defs
   printf 'umask 027\n' > /etc/profile.d/00-umask.sh
 
+  # Upstream ubuntu:26.04 ships Canonical's Pebble service manager as a loose
+  # binary that no dpkg package owns, so apt can never patch it (it is how
+  # GO-2026-6859 in the Go stdlib reached this image). A base image needs no
+  # service manager.
+  log "removing unmanaged pebble binary"
+  rm -rf /usr/bin/pebble /var/lib/pebble /etc/pebble /root/.pebble
+
   log "removing interactive-login cruft"
   rm -rf /etc/update-motd.d /etc/motd /etc/legal \
          /etc/cron.* /etc/crontab /var/spool/cron

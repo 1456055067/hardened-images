@@ -1,9 +1,71 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "https://github.com/OWNER/hardened-images/policy/vex.openvex.json",
+  "@id": "https://github.com/1456055067/hardened-images/policy/vex.openvex.json",
   "author": "hardened-images maintainers",
   "role": "Image maintainer",
   "timestamp": "2026-11-29T00:00:00Z",
-  "version": 1,
-  "statements": []
+  "version": 2,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-56391"
+      },
+      "timestamp": "2026-11-30T00:00:00Z",
+      "products": [
+        {
+          "@id": "ghcr.io/1456055067/ubuntu-hardened",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ubuntu-hardened?repository_url=ghcr.io/1456055067/ubuntu-hardened",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "On Ubuntu 26.04 the binary package named 'coreutils' is a transitional stub (source 'coreutils-from') that selects the Rust implementation; it ships no GNU coreutils code. GNU coreutils is packaged as 'gnu-coreutils', which is at 9.7-3ubuntu2.1, the version that fixes this CVE. Scanners match the GNU advisory to the stub by package name."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-5278"
+      },
+      "timestamp": "2026-11-30T00:00:00Z",
+      "products": [
+        {
+          "@id": "ghcr.io/1456055067/ubuntu-hardened",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ubuntu-hardened?repository_url=ghcr.io/1456055067/ubuntu-hardened",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:deb/ubuntu/coreutils@9.5-1ubuntu2%2B0.0.0~ubuntu25?arch=all&distro=ubuntu-26.04"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "On Ubuntu 26.04 the binary package named 'coreutils' is a transitional stub (source 'coreutils-from') that selects the Rust implementation; it ships no GNU coreutils code. GNU coreutils is packaged as 'gnu-coreutils', which is at 9.7-3ubuntu2.1, the version that fixes this CVE. Scanners match the GNU advisory to the stub by package name."
+    }
+  ],
+  "last_updated": "2026-11-30T00:00:00Z"
 }
