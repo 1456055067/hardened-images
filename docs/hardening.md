@@ -64,9 +64,13 @@ Left out on purpose, although apt lists them as dependencies: the `openssl` CLI 
 
 ## Toolchain image (`26.04-toolchain`)
 
-`base` plus `rustc`, `cargo`, `golang-go`, `gcc`, `libc6-dev`, `pkgconf` and
-`libssl-dev`, all from the Ubuntu archive so they're patched by the nightly rebuild
-and appear in the SBOM. `build-essential` is avoided (it adds g++, make, dpkg-dev
+`base` plus `rustc`, `cargo`, `gcc`, `libc6-dev`, `pkgconf` and
+`libssl-dev` from the Ubuntu archive, so they're patched by the nightly rebuild
+and appear in the SBOM. **Go comes from go.dev, not apt**: Ubuntu's `golang-go` trails
+upstream patch releases (1.26.8 vs 1.26.11 when this image was added, with Critical
+stdlib CVEs fixed in between), and every Go program embeds the stdlib it was built
+with. The release is pinned by version and SHA-256 in the Dockerfile, verified by
+BuildKit at download, and bumped by a weekly workflow that opens a PR. `build-essential` is avoided (it adds g++, make, dpkg-dev
 and perl). `GOTOOLCHAIN=local` stops `go` from downloading a different toolchain.
 
 ## Runtime controls (consumer responsibility)

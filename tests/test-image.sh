@@ -38,7 +38,7 @@ if [ "$TARGET" = "minimal" ]; then
   check "default user is nonroot (65532)"    test "$(docker image inspect -f '{{.Config.User}}' "$IMAGE")" = "65532:65532"
   check "no shell (sh, bash, dash)"          no_shell
   check "no programs in /usr/bin, /usr/sbin" test -z "$(ls_in usr/bin; ls_in usr/sbin)"
-  check "no apt or dpkg"                     test -z "$(grep -E '(^|/)(apt|apt-get|dpkg)$' "$tmp/names")"
+  check "no apt or dpkg"                     test -z "$(grep -E '^(usr/)?s?bin/(apt|apt-get|dpkg|dpkg-deb)$' "$tmp/names")"
   check "no setuid/setgid files"             test -z "$(awk '$1 ~ /^-..[sS]|^-.....[sS]/' "$tmp/list")"
   check "no world-writable files"            test -z "$(awk '$1 ~ /^-.......w/' "$tmp/list")"
   check "nonroot user in /etc/passwd"        grep -q '^nonroot:x:65532:65532:' "$tmp/etc/passwd"

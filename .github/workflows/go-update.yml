@@ -1,0 +1,111 @@
+# Keep the toolchain image's upstream Go on the latest patch release of its
+# minor version. Checksums come from go.dev's release index; BuildKit verifies
+# them again at download time.
+#
+# The commit is made through the GitHub API (so it is signed by GitHub), the
+# full build/test/scan pipeline is dispatched on the branch, and a PR is
+# opened. If the repo doesn't allow Actions to create PRs, an issue with a
+# one-click compare link is opened instead.
+name: go-update
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: go-update
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write      # create the update branch and commit
+      pull-requests: write # open the PR
+      issues: write        # fallback when Actions can't open PRs
+      actions: write       # dispatch build.yml on the branch
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find latest Go patch release
+        id: go
+        run: |
+          df=images/ubuntu-26.04/Dockerfile
+          cur="$(sed -n 's/^ARG GO_VERSION=//p' "$df")"
+          minor="$(cut -d. -f1-2 <<< "$cur")"
+          curl -fsSL 'https://go.dev/dl/?mode=json' > releases.json
+          new="$(jq -r --arg m "go$minor" '[.[] | select(.stable and (.version == $m or (.version | startswith($m + "."))))][0].version | ltrimstr("go")' releases.json)"
+          [ -n "$new" ] && [ "$new" != "null" ] || { echo "::error::no stable release for go$minor"; exit 1; }
+          sha() { jq -r --arg v "go$new" --arg a "$1" '.[] | select(.version == $v) | .files[] | select(.os == "linux" and .arch == $a and .kind == "archive") | .sha256' releases.json; }
+          amd64="$(sha amd64)"; arm64="$(sha arm64)"
+          [[ "$amd64" =~ ^[0-9a-f]{64}$ && "$arm64" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad checksums"; exit 1; }
+          echo "current=$cur latest=$new"
+          {
+            echo "current=$cur"; echo "latest=$new"
+            echo "amd64=$amd64"; echo "arm64=$arm64"
+            echo "update=$([ "$cur" != "$new" ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit update on a branch (signed by GitHub via the API)
+        if: steps.go.outputs.update == 'true'
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CUR: ${{ steps.go.outputs.current }}
+          NEW: ${{ steps.go.outputs.latest }}
+          AMD64: ${{ steps.go.outputs.amd64 }}
+          ARM64: ${{ steps.go.outputs.arm64 }}
+        run: |
+          df=images/ubuntu-26.04/Dockerfile
+          branch="go-update/$NEW"
+          if gh api "repos/$REPO/git/ref/heads/$branch" > /dev/null 2>&1; then
+            echo "branch $branch already exists; nothing to do"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          sed -i -e "s/^ARG GO_VERSION=.*/ARG GO_VERSION=$NEW/" \
+                 -e "s/^ARG GO_SHA256_AMD64=.*/ARG GO_SHA256_AMD64=$AMD64/" \
+                 -e "s/^ARG GO_SHA256_ARM64=.*/ARG GO_SHA256_ARM64=$ARM64/" "$df"
+          git diff --stat
+          base_sha="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+          gh api -X POST "repos/$REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
+          blob_sha="$(gh api "repos/$REPO/contents/$df?ref=$branch" --jq .sha)"
+          gh api -X PUT "repos/$REPO/contents/$df" \
+            -f message="toolchain: Go $CUR -> $NEW" \
+            -f content="$(base64 -w0 "$df")" -f sha="$blob_sha" -f branch="$branch" > /dev/null
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Run the full pipeline on the branch
+        if: steps.commit.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
+        run: gh workflow run build.yml --ref "$BRANCH"
+
+      - name: Open PR (or an issue if Actions may not create PRs)
+        if: steps.commit.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          CUR: ${{ steps.go.outputs.current }}
+          NEW: ${{ steps.go.outputs.latest }}
+        run: |
+          body="Bumps the toolchain image's upstream Go from $CUR to $NEW (checksums from https://go.dev/dl/?mode=json, verified again by BuildKit).
+
+          The build, test and scan pipeline was started on this branch; its checks appear on this commit. Release notes: https://go.dev/doc/devel/release#go${NEW%.*}.minor"
+          if ! gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "toolchain: Go $CUR -> $NEW" --body "$body"; then
+            gh issue create --repo "$REPO" --title "toolchain: Go $CUR -> $NEW ready to merge" \
+              --body "$body
+
+          Actions isn't allowed to open PRs in this repo, so open it here: https://github.com/$REPO/compare/main...$BRANCH?expand=1"
+          fi

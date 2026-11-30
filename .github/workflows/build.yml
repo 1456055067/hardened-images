@@ -56,7 +56,9 @@ jobs:
       security-events: write # SARIF upload
       actions: read          # upload-sarif reads the run (required on private repos)
     env:
-      PUBLISH: ${{ github.event_name != 'pull_request' }}
+      # Publish only from main. PRs and dispatched runs on other branches
+      # (e.g. the Go updater) build and test without pushing anything.
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
       TAG_SUFFIX: ${{ matrix.target != 'base' && format('-{0}', matrix.target) || '' }}
     steps:
       - name: Harden runner
@@ -333,7 +335,7 @@ jobs:
   # Refresh the scoreboard on the docs site once new digests are tagged.
   docs:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read  # checkout
       pages: write    # publish to GitHub Pages
