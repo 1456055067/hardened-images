@@ -81,7 +81,8 @@ jobs:
                 -c policy/grype.yaml --vex policy/vex.openvex.json \
                 -o json > "scans/${tag}__${arch}__grype.json"
               trivy image -q --platform "linux/$arch" --scanners vuln \
-                --vex policy/vex.openvex.json --format json "$ref" \
+                --vex policy/vex.openvex.json --ignore-policy policy/trivy-ignore.rego \
+                --format json "$ref" \
                 > "scans/${tag}__${arch}__trivy.json"
               echo "::endgroup::"
             done

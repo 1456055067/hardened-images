@@ -42,7 +42,7 @@ docs:
 	mkdir -p out/scans
 	for tag in 26.04 26.04-runtime 26.04-toolchain 26.04-minimal; do for arch in amd64 arm64; do \
 	  grype -q registry:$(PUBLISHED):$$tag --platform linux/$$arch -c policy/grype.yaml --vex policy/vex.openvex.json -o json > out/scans/$${tag}__$${arch}__grype.json; \
-	  trivy image -q --platform linux/$$arch --scanners vuln --vex policy/vex.openvex.json --format json $(PUBLISHED):$$tag > out/scans/$${tag}__$${arch}__trivy.json; \
+	  trivy image -q --platform linux/$$arch --scanners vuln --vex policy/vex.openvex.json --ignore-policy policy/trivy-ignore.rego --format json $(PUBLISHED):$$tag > out/scans/$${tag}__$${arch}__trivy.json; \
 	done; done
 	curl -fsSL -o out/scans/history-prev.json https://1456055067.github.io/hardened-images/data/scoreboard-history.json || : > out/scans/history-prev.json
 	python3 -I scripts/scoreboard.py --in out/scans --out docs/images.md --history-in out/scans/history-prev.json

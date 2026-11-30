@@ -16,6 +16,9 @@ pkg:
   types:
     - os
     - library
+# Package-level ignores that mirror policy/grype.yaml (top-level key; nesting
+# it under `vulnerability:` is silently ignored).
+ignore-policy: policy/trivy-ignore.rego
 db:
   repository:
     - mirror.gcr.io/aquasec/trivy-db:2

@@ -246,6 +246,7 @@ jobs:
           skip-setup-trivy: true
           scan-type: sbom
           scan-ref: sbom.cdx.json
+          ignore-policy: policy/trivy-ignore.rego
           format: json
           output: vulns-all.json
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
