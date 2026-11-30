@@ -29,7 +29,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/ubuntu-hardened
-  TAGS: "26.04 26.04-runtime"
+  TAGS: "26.04 26.04-runtime 26.04-toolchain 26.04-minimal"
   ARCHES: "amd64 arm64"
   GRYPE_VERSION: v0.122.1
   TRIVY_VERSION: v0.76.2
@@ -69,7 +69,10 @@ jobs:
           mkdir -p scans
           digests="{}"
           for tag in $TAGS; do
-            digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+            if ! digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"')" || [ -z "$digest" ]; then
+              echo "::warning::$IMAGE:$tag is not published yet; leaving it off the scoreboard"
+              continue
+            fi
             digests="$(jq -c --arg t "$tag" --arg d "$digest" '. + {($t): $d}' <<< "$digests")"
             for arch in $ARCHES; do
               ref="$IMAGE@$digest"

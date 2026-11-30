@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [base, runtime]
+        target: [base, runtime, toolchain, minimal]
     permissions:
       contents: read
       packages: write        # push to GHCR
@@ -57,7 +57,7 @@ jobs:
       actions: read          # upload-sarif reads the run (required on private repos)
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' }}
-      TAG_SUFFIX: ${{ matrix.target == 'runtime' && '-runtime' || '' }}
+      TAG_SUFFIX: ${{ matrix.target != 'base' && format('-{0}', matrix.target) || '' }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -156,6 +156,19 @@ jobs:
           REF: ${{ steps.ref.outputs.ref }}
           TARGET: ${{ matrix.target }}
         run: ./tests/test-image.sh "$REF" "$TARGET"
+
+      # Compiles Rust, Go (static + cgo) and C/OpenSSL programs with the
+      # toolchain stage and runs them on the minimal image. amd64 only: under
+      # QEMU, compiling for arm64 would add tens of minutes.
+      - name: Rust/Go/OpenSSL smoke test on minimal
+        if: matrix.target == 'minimal'
+        run: |
+          if ! docker buildx build --target minimal-test --platform linux/amd64 \
+                 --progress plain images/ubuntu-26.04 > smoke.log 2>&1; then
+            tail -n 60 smoke.log; exit 1
+          fi
+          grep -E 'check-(rust|go|openssl): ok' smoke.log
+          test "$(grep -cE 'check-(rust|go|openssl): ok' smoke.log)" -eq 4
 
       # ----------------------------------------------------------------- SBOM
       - name: SBOM (SPDX)

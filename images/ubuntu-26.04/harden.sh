@@ -142,4 +142,17 @@ if [ "$STAGE" = "runtime" ]; then
   rm -rf /tmp/* /var/tmp/* /var/log/*
 fi
 
+if [ "$STAGE" = "toolchain" ]; then
+  # Everything from the Ubuntu archive, so apt patches it nightly and the
+  # SBOM/scanners see it as dpkg packages. build-essential is avoided on
+  # purpose: it drags in g++, make, dpkg-dev and perl, which Rust/Go don't need.
+  log "installing Rust, Go, gcc, OpenSSL headers"
+  apt-get update
+  apt-get -y install --no-install-recommends \
+    ca-certificates gcc libc6-dev pkgconf libssl-dev rustc cargo golang-go
+  strip_suid_sgid
+  fix_world_writable
+  clean_caches
+fi
+
 log "done"

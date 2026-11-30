@@ -7,10 +7,12 @@ nightly and gated on CVE scans.
 
 | Image | Use it for |
 |---|---|
-| `ghcr.io/OWNER/ubuntu-hardened:26.04` | `FROM` for building app images (apt available, runs as non-root) |
-| `ghcr.io/OWNER/ubuntu-hardened:26.04-runtime` | Final stage of app images: no apt/dpkg/su/passwd, single squashed layer |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04` | `FROM` for building app images (apt available, runs as non-root) |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04-runtime` | Final stage of app images: no apt/dpkg/su/passwd, single squashed layer |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04-toolchain` | Build stage for Rust/Go apps: rustc, cargo, Go, gcc, OpenSSL headers (all from the Ubuntu archive) |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04-minimal` | Final stage for compiled Rust/Go apps: glibc, libgcc_s, OpenSSL libs, CA certs, tzdata. No shell, no package manager, ~10 packages |
 
-Also tagged `26.04-YYYYMMDD[-runtime]` and `sha-<commit>[-runtime]`. **Pin by digest in production.**
+Also tagged `26.04-YYYYMMDD[-variant]` and `sha-<commit>[-variant]`. **Pin by digest in production.**
 Platforms: `linux/amd64`, `linux/arm64`.
 
 ## Pipeline
@@ -95,23 +97,23 @@ database stays so scanners can still inventory the image.
 ## Verifying an image
 
 ```bash
-./scripts/verify.sh ghcr.io/OWNER/ubuntu-hardened:26.04 OWNER/hardened-images
+./scripts/verify.sh ghcr.io/1456055067/ubuntu-hardened:26.04 OWNER/hardened-images
 ```
 
 Or manually:
 
 ```bash
-cosign verify ghcr.io/OWNER/ubuntu-hardened:26.04 \
+cosign verify ghcr.io/1456055067/ubuntu-hardened:26.04 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity https://github.com/OWNER/hardened-images/.github/workflows/build.yml@refs/heads/main
 ```
 
 ```bash
-gh attestation verify oci://ghcr.io/OWNER/ubuntu-hardened:26.04 --repo OWNER/hardened-images
+gh attestation verify oci://ghcr.io/1456055067/ubuntu-hardened:26.04 --repo OWNER/hardened-images
 ```
 
 ```bash
-cosign download attestation ghcr.io/OWNER/ubuntu-hardened:26.04 --predicate-type https://spdx.dev/Document | jq -r .payload | base64 -d | jq .predicate
+cosign download attestation ghcr.io/1456055067/ubuntu-hardened:26.04 --predicate-type https://spdx.dev/Document | jq -r .payload | base64 -d | jq .predicate
 ```
 
 For Kubernetes admission, enforce the same identity with Sigstore policy-controller or Kyverno `verifyImages`.

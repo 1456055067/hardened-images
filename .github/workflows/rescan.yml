@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tag: ["26.04", "26.04-runtime"]
+        tag: ["26.04", "26.04-runtime", "26.04-toolchain", "26.04-minimal"]
     permissions:
       contents: read         # checkout policy files
       packages: read         # pull from GHCR
