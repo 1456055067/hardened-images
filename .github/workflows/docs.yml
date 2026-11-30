@@ -89,8 +89,34 @@ jobs:
                 '{image:$image, digests:$digests, scanned_at:$at, versions:{grype:$g, trivy:$t}}' \
                 > scans/meta.json
 
+      # The published site is the history store: fetch the previous series,
+      # append this scan, publish again. No repo write access needed.
+      # 404 = first deploy (start fresh); any other failure stops the run so a
+      # transient error can never wipe the history.
+      - name: Fetch scoreboard history
+        env:
+          HISTORY_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/scoreboard-history.json
+        run: |
+          code="$(curl -sS -L -o scans/history-prev.json -w '%{http_code}' "$HISTORY_URL")"
+          case "$code" in
+            200) jq -e '.records | type == "array"' scans/history-prev.json > /dev/null
+                 echo "previous records: $(jq '.records | length' scans/history-prev.json)" ;;
+            404) echo "no published history yet; starting fresh"; : > scans/history-prev.json ;;
+            *)   echo "::error::fetching $HISTORY_URL returned HTTP $code"; exit 1 ;;
+          esac
+
       - name: Generate scoreboard
-        run: python3 -I scripts/scoreboard.py --in scans --out docs/images.md
+        run: |
+          python3 -I scripts/scoreboard.py --in scans --out docs/images.md \
+            --history-in scans/history-prev.json \
+            --history-out docs/data/scoreboard-history.json
+
+      - name: Keep history as an artifact (backup)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scoreboard-history
+          path: docs/data/scoreboard-history.json
+          retention-days: 90
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

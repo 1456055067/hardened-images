@@ -6,3 +6,4 @@ vulns-all.json
 site/
 docs/images.md
 .venv-docs/
+docs/data/

@@ -9,6 +9,7 @@ repo_name = "1456055067/hardened-images"
 edit_uri = "edit/main/docs/"
 copyright = "Apache-2.0 · Ubuntu packages keep their own licenses"
 extra_css = ["stylesheets/scoreboard.css"]
+extra_javascript = ["javascripts/trend.js"]
 nav = [
   { "Overview" = "index.md" },
   { "Images" = "images.md" },

@@ -44,7 +44,8 @@ docs:
 	  grype -q registry:$(PUBLISHED):$$tag --platform linux/$$arch -c policy/grype.yaml --vex policy/vex.openvex.json -o json > out/scans/$${tag}__$${arch}__grype.json; \
 	  trivy image -q --platform linux/$$arch --scanners vuln --vex policy/vex.openvex.json --format json $(PUBLISHED):$$tag > out/scans/$${tag}__$${arch}__trivy.json; \
 	done; done
-	python3 -I scripts/scoreboard.py --in out/scans --out docs/images.md
+	curl -fsSL -o out/scans/history-prev.json https://1456055067.github.io/hardened-images/data/scoreboard-history.json || : > out/scans/history-prev.json
+	python3 -I scripts/scoreboard.py --in out/scans --out docs/images.md --history-in out/scans/history-prev.json
 	uvx --with-requirements requirements-docs.txt zensical build --clean
 
 docs-serve:
