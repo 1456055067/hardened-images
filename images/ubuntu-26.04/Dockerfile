@@ -46,6 +46,8 @@ CMD ["/bin/bash"]
 
 # ---------------------------------------------------------------------------
 FROM base AS runtime-build
+# Intermediate stage only; the final runtime stage drops back to nonroot.
+# hadolint ignore=DL3002
 USER 0:0
 COPY --chmod=0755 harden.sh /usr/local/sbin/harden.sh
 RUN /usr/local/sbin/harden.sh runtime && rm -f /usr/local/sbin/harden.sh
@@ -55,6 +57,8 @@ RUN /usr/local/sbin/harden.sh runtime && rm -f /usr/local/sbin/harden.sh
 FROM scratch AS runtime
 ARG NONROOT_UID=65532
 ARG NONROOT_GID=65532
+# Copying the whole rootfs is the point: it squashes the image to one layer.
+# hadolint ignore=DL3067
 COPY --from=runtime-build / /
 LABEL org.opencontainers.image.title="ubuntu-hardened-runtime" \
       org.opencontainers.image.description="Hardened Ubuntu 26.04 LTS runtime image (no package manager)" \

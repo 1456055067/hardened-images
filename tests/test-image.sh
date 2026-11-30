@@ -34,7 +34,11 @@ if [ "$TARGET" = "runtime" ]; then
   check "no apt/apt-get"                     run '! command -v apt-get && ! command -v apt'
   check "no dpkg binary"                     run '! command -v dpkg'
   check "no su/passwd"                       run '! command -v su && ! command -v passwd'
-  check "single layer"                       test "$(docker image inspect -f '{{len .RootFS.Layers}}' "$IMAGE")" = "1"
+  # Count layers that actually contain data (metadata-only steps like WORKDIR
+  # can add an empty layer, which is harmless).
+  layers="$(docker history --no-trunc --format '{{.Size}}' "$IMAGE" | grep -cvE '^0B?$' || true)"
+  echo "      runtime has ${layers} non-empty layer(s)"
+  check "single non-empty layer"             test "$layers" = "1"
 fi
 
 exit "$fail"

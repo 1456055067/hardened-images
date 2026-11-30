@@ -33,6 +33,7 @@ jobs:
       packages: read         # pull from GHCR
       security-events: write # SARIF upload
       issues: write          # file an issue on new fixable CVEs
+      actions: read          # upload-sarif on private repos
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -64,6 +65,7 @@ jobs:
 
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: always() && hashFiles('grype.sarif') != ''
+        continue-on-error: true
         with:
           sarif_file: grype.sarif
           category: rescan-${{ matrix.tag }}

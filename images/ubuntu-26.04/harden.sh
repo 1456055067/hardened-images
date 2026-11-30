@@ -62,12 +62,21 @@ if [ "$STAGE" = "base" ]; then
   apt-get -y full-upgrade
   apt-get -y install ca-certificates
 
+  # Purge in ONE transaction: these depend on each other (e2fsprogs PreDepends
+  # libss2, Depends logsave), so removing them one at a time cannot succeed.
+  # Some are marked Protected, hence --allow-remove-essential; the list is
+  # explicit and reviewed, and a failure here fails the build.
+  to_purge=""
   for p in $REMOVE_PKGS; do
     if dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed'; then
-      log "purging $p"
-      apt-get -y purge "$p" || true
+      to_purge="$to_purge $p"
     fi
   done
+  if [ -n "$to_purge" ]; then
+    log "purging:$to_purge"
+    # shellcheck disable=SC2086
+    apt-get -y --allow-remove-essential purge $to_purge
+  fi
   apt-get -y autoremove --purge
 
   log "locking down accounts"
@@ -109,9 +118,8 @@ fi
 
 if [ "$STAGE" = "runtime" ]; then
   log "removing package manager front-ends"
-  # apt is not Essential, so it can be purged cleanly.
-  apt-get -y purge 'apt' 'libapt-pkg*' 2>/dev/null || \
-    dpkg --purge --force-depends apt
+  # apt is Protected on 26.04, so removal must be explicitly allowed.
+  apt-get -y --allow-remove-essential purge apt
   # dpkg itself is Essential; remove its binaries but KEEP /var/lib/dpkg/status
   # so SBOM generators and CVE scanners can still inventory the image.
   rm -f /usr/bin/dpkg /usr/bin/dpkg-* /usr/sbin/dpkg-* \
