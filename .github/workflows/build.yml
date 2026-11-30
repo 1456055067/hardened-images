@@ -193,6 +193,20 @@ jobs:
           upload-artifact: false
           dependency-snapshot: false
 
+      # The minimal image's dpkg database is hand-written. If Syft can't tie a
+      # library to its Ubuntu package it reports it again from ELF notes, and
+      # Grype then matches it without Ubuntu's backport context. Fail loudly.
+      - name: SBOM ownership check (minimal)
+        if: matrix.target == 'minimal'
+        run: |
+          dupes="$(jq -r '.components[]
+            | select(any(.properties[]?; .name == "syft:package:foundBy" and .value == "elf-binary-package-cataloger"))
+            | "\(.name) \(.version)"' sbom.cdx.json)"
+          if [ -n "$dupes" ]; then
+            echo "::error::packages detected from ELF notes instead of the dpkg database:"; echo "$dupes"; exit 1
+          fi
+          echo "all OS packages come from the dpkg database"
+
       # ----------------------------------------------------------------- scan
       # Two independent scanners/databases. Both gate on fixable HIGH+CRITICAL.
       # Grype scans the SBOM we are about to attest, so the gate and the

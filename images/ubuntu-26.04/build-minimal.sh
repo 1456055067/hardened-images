@@ -47,11 +47,20 @@ for deb in ./*.deb; do
     echo "Status: install ok installed"
     echo
   } >> "$ROOT/var/lib/dpkg/status"
-  # File list, so scanners can map files back to packages.
-  list="$pkg.list"
-  [ "$arch" = "all" ] || list="$pkg:$arch.list"
+  # File ownership. Syft maps files to packages through info/<pkg>.md5sums
+  # (and conffiles); without them it falls back to ELF package notes and
+  # reports duplicate, context-free "openssl"/"zlib"/"libzstd" packages that
+  # Grype matches against far more CVEs. Write them exactly as dpkg would.
+  base="$pkg"
+  [ "$arch" = "all" ] || base="$pkg:$arch"
+  ctrl="$(mktemp -d)"
+  dpkg-deb -e "$deb" "$ctrl"
+  for f in md5sums conffiles; do
+    [ -f "$ctrl/$f" ] && cp "$ctrl/$f" "$ROOT/var/lib/dpkg/info/$base.$f"
+  done
+  rm -rf "$ctrl"
   dpkg-deb -c "$deb" | awk '{ p=$6; sub(/^\./, "", p); if (p == "/") p = "/."; print p }' \
-    | sed 's#/$##' > "$ROOT/var/lib/dpkg/info/$list"
+    | sed 's#/$##' > "$ROOT/var/lib/dpkg/info/$base.list"
 done
 # Status entries must not reference packages we skipped as hard deps of what
 # we kept; scanners don't care, but keep the file well-formed.
