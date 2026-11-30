@@ -13,29 +13,57 @@ Platforms: `linux/amd64`, `linux/arm64`.
 
 ## Pipeline
 
-```
- PR / push / nightly
-        │
-        ▼
- build (BuildKit, base image pinned by digest, SOURCE_DATE_EPOCH)
-        │  push BY DIGEST ONLY (no tag yet)
-        ▼
- policy tests ── tests/test-image.sh
-        ▼
- SBOM ── Syft → SPDX + CycloneDX   (+ BuildKit per-platform SBOM in the index)
-        ▼
- CVE gate ── Grype (on the SBOM) + Trivy (on the image), fixable HIGH/CRITICAL fail
-        │     results → GitHub Code Scanning (SARIF)
-        ▼
- sign ── cosign keyless (GitHub OIDC → Fulcio, logged in Rekor)
-        ▼
- attest ── SPDX, CycloneDX, OpenVEX (cosign) · SBOM + SLSA provenance (GitHub)
-        ▼
- tag ── only now do 26.04 / dated / sha tags move to the digest
+```mermaid
+flowchart TD
+    trigger(["PR · push to main · nightly 04:17 UTC · manual"]) --> build
+
+    subgraph buildstage["Build"]
+        build["BuildKit build<br/>ubuntu:26.04 pinned by digest<br/>amd64 + arm64, SOURCE_DATE_EPOCH"]
+        build --> push["Push <b>by digest only</b><br/>(no tags yet)"]
+    end
+
+    push --> test["Policy tests<br/>tests/test-image.sh"]
+    test --> sbom["Syft SBOMs<br/>SPDX + CycloneDX"]
+
+    subgraph gate["CVE gate: fixable HIGH / CRITICAL"]
+        grype["Grype<br/>scans the SBOM"]
+        trivy["Trivy<br/>scans the image"]
+    end
+
+    sbom --> grype
+    sbom --> trivy
+    grype -- SARIF --> cs[("Code Scanning<br/>Security tab")]
+    trivy -- SARIF --> cs
+    sbom -. reports .-> art[("Workflow artifacts<br/>SBOMs, SARIF, vulns-all.json")]
+
+    grype --> pass{"Gate passed?"}
+    trivy --> pass
+    pass -- no --> stop(["Stop: nothing tagged,<br/>consumers keep last good image"])
+    pass -- yes --> sign["cosign keyless sign<br/>GitHub OIDC → Fulcio → Rekor"]
+    sign --> attest["Attest<br/>cosign: SPDX, CycloneDX, OpenVEX<br/>GitHub: SBOM + SLSA provenance"]
+    attest --> verify["cosign verify"]
+    verify --> tag(["Tag 26.04 · 26.04-YYYYMMDD · sha-…<br/>on ghcr.io"])
+
+    tag -. every 6h .-> rescan["Rescan published tags<br/>fresh CVE data"]
+    rescan -- new fixable CVE --> issue(["GitHub issue"])
+    rescan -- SARIF --> cs
+
+    classDef stopNode fill:#fde2e1,stroke:#c0392b,color:#7b241c
+    classDef okNode fill:#e3f4e8,stroke:#2e8b57,color:#1d5e3a
+    class stop stopNode
+    class tag okNode
 ```
 
-A failed gate means **nothing is tagged**: consumers keep getting the last good image.
-Published tags are rescanned every 6 hours ([rescan.yml](.github/workflows/rescan.yml)).
+Pull requests run the build, tests, SBOM and gate for `linux/amd64` only, and never push, sign or tag.
+
+## Scan results
+
+| Where | What |
+|---|---|
+| [Security → Code scanning](https://github.com/1456055067/hardened-images/security/code-scanning) | Grype and Trivy findings per image (`grype-base`, `trivy-runtime`, …), updated on every build and every 6-hour rescan, plus OpenSSF Scorecard results |
+| [Actions](https://github.com/1456055067/hardened-images/actions/workflows/build.yml) → a run → **Artifacts** | `supply-chain-base` / `supply-chain-runtime`: `sbom.spdx.json`, `sbom.cdx.json`, `grype.sarif`, `trivy.sarif`, and `vulns-all.json` (every severity, including unfixed), kept 90 days |
+| The image itself | Signed SPDX, CycloneDX and OpenVEX attestations (`cosign download attestation`), and GitHub attestations (`gh attestation verify`) |
+| [Issues](https://github.com/1456055067/hardened-images/issues?q=label%3Asecurity) | Opened automatically when a rescan finds a new fixable HIGH/CRITICAL CVE |
 
 ## Hardening
 
