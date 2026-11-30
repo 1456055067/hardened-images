@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [base, runtime]
+        target: [base, runtime, toolchain, minimal]
     permissions:
       contents: read
       packages: write        # push to GHCR
@@ -56,8 +56,10 @@ jobs:
       security-events: write # SARIF upload
       actions: read          # upload-sarif reads the run (required on private repos)
     env:
-      PUBLISH: ${{ github.event_name != 'pull_request' }}
-      TAG_SUFFIX: ${{ matrix.target == 'runtime' && '-runtime' || '' }}
+      # Publish only from main. PRs and dispatched runs on other branches
+      # (e.g. the Go updater) build and test without pushing anything.
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      TAG_SUFFIX: ${{ matrix.target != 'base' && format('-{0}', matrix.target) || '' }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -157,6 +159,19 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: ./tests/test-image.sh "$REF" "$TARGET"
 
+      # Compiles Rust, Go (static + cgo) and C/OpenSSL programs with the
+      # toolchain stage and runs them on the minimal image. amd64 only: under
+      # QEMU, compiling for arm64 would add tens of minutes.
+      - name: Rust/Go/OpenSSL smoke test on minimal
+        if: matrix.target == 'minimal'
+        run: |
+          if ! docker buildx build --target minimal-test --platform linux/amd64 \
+                 --progress plain images/ubuntu-26.04 > smoke.log 2>&1; then
+            tail -n 60 smoke.log; exit 1
+          fi
+          grep -E 'check-(rust|go|openssl): ok' smoke.log
+          test "$(grep -cE 'check-(rust|go|openssl): ok' smoke.log)" -eq 4
+
       # ----------------------------------------------------------------- SBOM
       - name: SBOM (SPDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -177,6 +192,20 @@ jobs:
           syft-version: ${{ env.SYFT_VERSION }}
           upload-artifact: false
           dependency-snapshot: false
+
+      # The minimal image's dpkg database is hand-written. If Syft can't tie a
+      # library to its Ubuntu package it reports it again from ELF notes, and
+      # Grype then matches it without Ubuntu's backport context. Fail loudly.
+      - name: SBOM ownership check (minimal)
+        if: matrix.target == 'minimal'
+        run: |
+          dupes="$(jq -r '.components[]
+            | select(any(.properties[]?; .name == "syft:package:foundBy" and .value == "elf-binary-package-cataloger"))
+            | "\(.name) \(.version)"' sbom.cdx.json)"
+          if [ -n "$dupes" ]; then
+            echo "::error::packages detected from ELF notes instead of the dpkg database:"; echo "$dupes"; exit 1
+          fi
+          echo "all OS packages come from the dpkg database"
 
       # ----------------------------------------------------------------- scan
       # Two independent scanners/databases. Both gate on fixable HIGH+CRITICAL.
@@ -320,7 +349,7 @@ jobs:
   # Refresh the scoreboard on the docs site once new digests are tagged.
   docs:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read  # checkout
       pages: write    # publish to GitHub Pages

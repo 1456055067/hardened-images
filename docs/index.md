@@ -11,8 +11,10 @@ nightly and gated on CVE scans.
 |---|---|
 | `ghcr.io/1456055067/ubuntu-hardened:26.04` | `FROM` for building app images (apt available, runs as non-root) |
 | `ghcr.io/1456055067/ubuntu-hardened:26.04-runtime` | Final stage of app images: no apt/dpkg/su/passwd, single squashed layer |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04-toolchain` | Build stage for Rust/Go apps: rustc, cargo, gcc, OpenSSL headers from the Ubuntu archive; upstream Go, checksum-pinned |
+| `ghcr.io/1456055067/ubuntu-hardened:26.04-minimal` | Final stage for compiled Rust/Go apps: glibc, libgcc_s, OpenSSL libs, CA certs, tzdata. No shell, no package manager, ~10 packages |
 
-Also tagged `26.04-YYYYMMDD[-runtime]` and `sha-<commit>[-runtime]`. **Pin by digest in production.**
+Also tagged `26.04-YYYYMMDD[-variant]` and `sha-<commit>[-variant]`. **Pin by digest in production.**
 Platforms: `linux/amd64`, `linux/arm64`.
 
 [See the vulnerability scoreboard](images.md){ .md-button .md-button--primary }

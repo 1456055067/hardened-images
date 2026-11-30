@@ -3,10 +3,11 @@ severity:
   - HIGH
   - CRITICAL
 scan:
+  # No `misconfig`: inside an image it only finds example Dockerfiles in
+  # vendored source trees (e.g. Go's src/), which are not our configuration.
   scanners:
     - vuln
     - secret
-    - misconfig
 vulnerability:
   ignore-unfixed: true
   vex:

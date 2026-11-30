@@ -1,3 +1,5 @@
 *
 !rootfs/
 !harden.sh
+!build-minimal.sh
+!tests/

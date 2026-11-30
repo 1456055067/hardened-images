@@ -3,7 +3,7 @@
 IMAGE      ?= local/ubuntu-hardened
 CONTEXT    := images/ubuntu-26.04
 PLATFORM   ?= linux/$(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-TARGETS    := base runtime
+TARGETS    := base runtime toolchain minimal
 
 .PHONY: all build test sbom scan lint verify docs docs-serve clean
 all: build test sbom scan
@@ -40,7 +40,7 @@ verify:
 PUBLISHED  ?= ghcr.io/1456055067/ubuntu-hardened
 docs:
 	mkdir -p out/scans
-	for tag in 26.04 26.04-runtime; do for arch in amd64 arm64; do \
+	for tag in 26.04 26.04-runtime 26.04-toolchain 26.04-minimal; do for arch in amd64 arm64; do \
 	  grype -q registry:$(PUBLISHED):$$tag --platform linux/$$arch -c policy/grype.yaml --vex policy/vex.openvex.json -o json > out/scans/$${tag}__$${arch}__grype.json; \
 	  trivy image -q --platform linux/$$arch --scanners vuln --vex policy/vex.openvex.json --format json $(PUBLISHED):$$tag > out/scans/$${tag}__$${arch}__trivy.json; \
 	done; done
