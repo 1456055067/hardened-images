@@ -5,7 +5,7 @@ CONTEXT    := images/ubuntu-26.04
 PLATFORM   ?= linux/$(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 TARGETS    := base runtime
 
-.PHONY: all build test sbom scan lint verify clean
+.PHONY: all build test sbom scan lint verify docs docs-serve clean
 all: build test sbom scan
 
 build: $(addprefix build-,$(TARGETS))
@@ -35,6 +35,20 @@ lint:
 verify:
 	@test -n "$(REF)" || (echo "usage: make verify REF=ghcr.io/OWNER/ubuntu-hardened:26.04" && exit 1)
 	./scripts/verify.sh $(REF)
+
+# Docs site: scan the published images, render the scoreboard, build with Zensical.
+PUBLISHED  ?= ghcr.io/1456055067/ubuntu-hardened
+docs:
+	mkdir -p out/scans
+	for tag in 26.04 26.04-runtime; do for arch in amd64 arm64; do \
+	  grype -q registry:$(PUBLISHED):$$tag --platform linux/$$arch -c policy/grype.yaml --vex policy/vex.openvex.json -o json > out/scans/$${tag}__$${arch}__grype.json; \
+	  trivy image -q --platform linux/$$arch --scanners vuln --vex policy/vex.openvex.json --format json $(PUBLISHED):$$tag > out/scans/$${tag}__$${arch}__trivy.json; \
+	done; done
+	python3 -I scripts/scoreboard.py --in out/scans --out docs/images.md
+	uvx --with-requirements requirements-docs.txt zensical build --clean
+
+docs-serve:
+	uvx --with-requirements requirements-docs.txt zensical serve
 
 clean:
 	rm -rf out

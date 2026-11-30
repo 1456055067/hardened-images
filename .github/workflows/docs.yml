@@ -1,0 +1,123 @@
+# Zensical site on GitHub Pages, with a live vulnerability scoreboard.
+#
+# Every run rescans the *published* tags (both architectures, Grype + Trivy,
+# VEX applied) so the Images page reflects today's CVE data, not build-day data.
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "zensical.toml"
+      - "requirements-docs.txt"
+      - "scripts/scoreboard.py"
+      - "policy/**"
+      - ".github/workflows/docs.yml"
+  # Called by build.yml after a successful publish (instead of workflow_run,
+  # which runs with elevated context and is easy to misuse).
+  workflow_call:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/ubuntu-hardened
+  TAGS: "26.04 26.04-runtime"
+  ARCHES: "amd64 arm64"
+  GRYPE_VERSION: v0.122.1
+  TRIVY_VERSION: v0.76.2
+  TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1 # keep in sync with GRYPE_VERSION
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2 # keep in sync with TRIVY_VERSION
+          cache: true
+
+      - name: Scan published images
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          mkdir -p scans
+          digests="{}"
+          for tag in $TAGS; do
+            digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+            digests="$(jq -c --arg t "$tag" --arg d "$digest" '. + {($t): $d}' <<< "$digests")"
+            for arch in $ARCHES; do
+              ref="$IMAGE@$digest"
+              echo "::group::$tag $arch"
+              "$GRYPE" -q "registry:$ref" --platform "linux/$arch" \
+                -c policy/grype.yaml --vex policy/vex.openvex.json \
+                -o json > "scans/${tag}__${arch}__grype.json"
+              trivy image -q --platform "linux/$arch" --scanners vuln \
+                --vex policy/vex.openvex.json --format json "$ref" \
+                > "scans/${tag}__${arch}__trivy.json"
+              echo "::endgroup::"
+            done
+          done
+          jq -n --arg image "$IMAGE" --argjson digests "$digests" \
+                --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --arg g "${GRYPE_VERSION#v}" --arg t "${TRIVY_VERSION#v}" \
+                '{image:$image, digests:$digests, scanned_at:$at, versions:{grype:$g, trivy:$t}}' \
+                > scans/meta.json
+
+      - name: Generate scoreboard
+        run: python3 -I scripts/scoreboard.py --in scans --out docs/images.md
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Zensical (hash-pinned)
+        run: python -m pip install --require-hashes --no-deps -r requirements-docs.txt
+
+      - name: Build site
+        run: zensical build --clean
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write    # publish to GitHub Pages
+      id-token: write # verify the Pages deployment
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

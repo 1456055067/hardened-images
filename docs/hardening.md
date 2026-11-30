@@ -1,7 +1,11 @@
+---
+icon: lucide/lock
+---
+
 # Hardening controls
 
-Implemented in [`images/ubuntu-26.04/harden.sh`](../images/ubuntu-26.04/harden.sh)
-and verified by [`tests/test-image.sh`](../tests/test-image.sh). References are to
+Implemented in [`images/ubuntu-26.04/harden.sh`](https://github.com/1456055067/hardened-images/blob/main/images/ubuntu-26.04/harden.sh)
+and verified by [`tests/test-image.sh`](https://github.com/1456055067/hardened-images/blob/main/tests/test-image.sh). References are to
 the CIS Docker Benchmark (CIS-D) and the CIS Ubuntu Linux Benchmark (CIS-U), where
 the control applies inside a container.
 
@@ -20,6 +24,7 @@ the control applies inside a container.
 | `/etc/shadow`, `/etc/gshadow` 0600 | ✓ | ✓ | CIS-U 6.1 | ✓ |
 | `UMASK 027`, `PASS_MAX_DAYS 90`, yescrypt | ✓ | ✓ | CIS-U 5.4 | – |
 | No cron, motd, legal banners, docs, man pages | ✓ | ✓ | CIS-D 4.3 | – |
+| Unmanaged upstream binaries removed (Pebble: owned by no package, so apt can't patch it) | ✓ | ✓ | CIS-D 4.3 | ✓ |
 | Empty `/etc/machine-id` | ✓ | ✓ | – | ✓ |
 | No apt lists/caches/logs baked in | ✓ | ✓ | CIS-D 4.3 | ✓ |
 | apt + dpkg binaries removed | – | ✓ | – | ✓ |
@@ -44,12 +49,12 @@ securityContext:
 ## Building an app on top
 
 ```dockerfile
-FROM ghcr.io/OWNER/ubuntu-hardened:26.04@sha256:... AS build
+FROM ghcr.io/1456055067/ubuntu-hardened:26.04@sha256:... AS build
 USER 0
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 # ... build ...
 
-FROM ghcr.io/OWNER/ubuntu-hardened:26.04-runtime@sha256:...
+FROM ghcr.io/1456055067/ubuntu-hardened:26.04-runtime@sha256:...
 COPY --from=build --chown=65532:65532 /out/app /usr/local/bin/app
 ENTRYPOINT ["/usr/local/bin/app"]
 ```

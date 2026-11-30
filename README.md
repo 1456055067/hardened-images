@@ -3,6 +3,8 @@
 Hardened, signed, SBOM-attested **Ubuntu 26.04 LTS** container images, rebuilt
 nightly and gated on CVE scans.
 
+**Site and live vulnerability scoreboard: <https://1456055067.github.io/hardened-images/>**
+
 | Image | Use it for |
 |---|---|
 | `ghcr.io/OWNER/ubuntu-hardened:26.04` | `FROM` for building app images (apt available, runs as non-root) |
@@ -60,6 +62,7 @@ Pull requests run the build, tests, SBOM and gate for `linux/amd64` only, and ne
 
 | Where | What |
 |---|---|
+| [Images scoreboard](https://1456055067.github.io/hardened-images/images/) | Critical/High/Medium/Low counts per image, architecture and scanner, refreshed daily and after every publish |
 | [Security → Code scanning](https://github.com/1456055067/hardened-images/security/code-scanning) | Grype and Trivy findings per image (`grype-base`, `trivy-runtime`, …), updated on every build and every 6-hour rescan, plus OpenSSF Scorecard results |
 | [Actions](https://github.com/1456055067/hardened-images/actions/workflows/build.yml) → a run → **Artifacts** | `supply-chain-base` / `supply-chain-runtime`: `sbom.spdx.json`, `sbom.cdx.json`, `grype.sarif`, `trivy.sarif`, and `vulns-all.json` (every severity, including unfixed), kept 90 days |
 | The image itself | Signed SPDX, CycloneDX and OpenVEX attestations (`cosign download attestation`), and GitHub attestations (`gh attestation verify`) |
@@ -67,7 +70,7 @@ Pull requests run the build, tests, SBOM and gate for `linux/amd64` only, and ne
 
 ## Hardening
 
-See [docs/HARDENING.md](docs/HARDENING.md). In short: all updates applied, non-root
+See the [hardening page](https://1456055067.github.io/hardened-images/hardening/). In short: all updates applied, non-root
 UID 65532 by default, root locked with nologin, upstream `ubuntu` user removed, no
 setuid/setgid binaries, no world-writable files, `umask 027`, no docs/man/cron/motd,
 empty machine-id, strict apt config. The runtime variant also removes apt, the dpkg

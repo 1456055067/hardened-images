@@ -3,7 +3,7 @@
 # Usage: harden.sh base|runtime
 #
 # Controls are loosely mapped to the CIS Docker / CIS Ubuntu benchmarks and
-# DISA STIG items that make sense inside a container. See docs/HARDENING.md.
+# DISA STIG items that make sense inside a container. See docs/hardening.md.
 set -eu
 
 STAGE="${1:?usage: harden.sh base|runtime}"

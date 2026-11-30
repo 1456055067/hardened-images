@@ -316,3 +316,13 @@ jobs:
             vulns-all.json
           if-no-files-found: ignore
           retention-days: 90
+
+  # Refresh the scoreboard on the docs site once new digests are tagged.
+  docs:
+    needs: build
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read  # checkout
+      pages: write    # publish to GitHub Pages
+      id-token: write # verify the Pages deployment
+    uses: ./.github/workflows/docs.yml # zizmor: ignore[self-repository] documented ./ form

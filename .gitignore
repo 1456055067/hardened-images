@@ -3,3 +3,6 @@ out/
 sbom.*.json
 vulns-all.json
 .DS_Store
+site/
+docs/images.md
+.venv-docs/
