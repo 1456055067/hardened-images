@@ -16,9 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read         # checkout
-      security-events: write # zizmor SARIF upload
-      actions: read          # SARIF upload on private repos
+      contents: read # checkout
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -42,6 +40,9 @@ jobs:
         with:
           persona: pedantic
           min-severity: medium
+          # Inline annotations work on every plan; SARIF upload needs Code Scanning.
+          advanced-security: false
+          annotations: true
 
   dependency-review:
     if: github.event_name == 'pull_request'

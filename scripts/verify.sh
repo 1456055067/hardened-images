@@ -29,8 +29,13 @@ for t in spdxjson cyclonedx openvex; do
     --certificate-oidc-issuer "$ISSUER" --certificate-identity "$IDENTITY" > /dev/null
 done
 
-echo "--> SLSA provenance (GitHub attestation)"
-gh attestation verify "oci://${DIGEST_REF}" --repo "$REPO" \
-  --signer-workflow "${REPO}/.github/workflows/build.yml" > /dev/null
+if [ "$(gh api "repos/${REPO}" --jq .private 2>/dev/null)" = "true" ]; then
+  echo "--> SLSA provenance: skipped (GitHub attestations need a public or org-owned repo;"
+  echo "    BuildKit provenance is in the image index and covered by the cosign signature)"
+else
+  echo "--> SLSA provenance (GitHub attestation)"
+  gh attestation verify "oci://${DIGEST_REF}" --repo "$REPO" \
+    --signer-workflow "${REPO}/.github/workflows/build.yml" > /dev/null
+fi
 
 echo "OK: ${DIGEST_REF} is signed, attested and built by ${REPO}"
