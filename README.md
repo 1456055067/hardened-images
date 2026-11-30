@@ -137,3 +137,7 @@ make lint
 4. Settings → Actions → General: set workflow permissions to read-only, and require actions to be pinned to a full-length commit SHA.
 5. After the first publish, make the GHCR package public (if intended) and link it to this repo.
 6. Once a few runs are green, switch `harden-runner` to `egress-policy: block` with the observed allow-list.
+
+## License
+
+[Apache License 2.0](LICENSE). Ubuntu packages inside the images keep their own licenses, recorded per package in the SBOMs and in `/usr/share/doc/*/copyright`.
