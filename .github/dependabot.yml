@@ -18,5 +18,9 @@ updates:
     directory: /images/ubuntu-26.04
     schedule:
       interval: daily
+    # Ubuntu security fixes arrive via the nightly apt full-upgrade, not via
+    # this digest, so waiting a week on new upstream digests costs nothing.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "base"
