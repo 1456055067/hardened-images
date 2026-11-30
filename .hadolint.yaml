@@ -1,0 +1,5 @@
+failure-threshold: warning
+ignored:
+  - DL3008 # apt package pinning: we track the Ubuntu security archive by design; SBOM records exact versions
+trustedRegistries:
+  - docker.io

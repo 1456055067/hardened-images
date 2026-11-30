@@ -1,0 +1,310 @@
+# Build -> test -> SBOM -> CVE gate -> sign/attest -> tag.
+#
+# Images are pushed by digest only. Tags are applied as the LAST step, and only
+# if tests and both scanners pass, so a tag can never point at an image that
+# failed the gate or lacks signatures/attestations.
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Nightly rebuild picks up Ubuntu security updates.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      ubuntu_snapshot:
+        description: "Optional snapshot.ubuntu.com timestamp (e.g. 20261129T000000Z) for a reproducible rebuild"
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/ubuntu-hardened
+  UBUNTU_VERSION: "26.04"
+  # Scanner versions are pinned; Dependabot does not track these, bump deliberately.
+  SYFT_VERSION: v1.57.2
+  GRYPE_VERSION: v0.122.1
+  TRIVY_VERSION: v0.76.2
+  # Avoid GHCR rate limits on the Trivy DB.
+  TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-java-db:1
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [base, runtime]
+    permissions:
+      contents: read
+      packages: write        # push to GHCR
+      id-token: write        # keyless Sigstore signing + GitHub attestations
+      attestations: write    # actions/attest-*
+      security-events: write # SARIF upload
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+      TAG_SUFFIX: ${{ matrix.target == 'runtime' && '-runtime' || '' }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit # switch to `block` once the allow-list is known
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install cosign
+        if: env.PUBLISH == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          flavor: |
+            latest=false
+            suffix=${{ env.TAG_SUFFIX }},onlatest=true
+          tags: |
+            type=raw,value=${{ env.UBUNTU_VERSION }},enable={{is_default_branch}}
+            type=raw,value=${{ env.UBUNTU_VERSION }}-{{date 'YYYYMMDD'}},enable={{is_default_branch}}
+            type=sha,format=long,prefix=sha-
+            type=ref,event=pr
+
+      - name: Source date epoch
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------- build
+      - name: Build (PR, amd64, local only)
+        if: env.PUBLISH != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/ubuntu-26.04
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: local/ubuntu-hardened:${{ matrix.target }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Build and push by digest
+        id: push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/ubuntu-26.04
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            UBUNTU_SNAPSHOT=${{ inputs.ubuntu_snapshot }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true
+          # BuildKit-native SBOM (per platform) + max SLSA provenance, stored in the index.
+          sbom: true
+          provenance: mode=max
+          no-cache: ${{ github.event_name == 'schedule' }}
+
+      - name: Resolve image reference
+        id: ref
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            ref="${IMAGE_NAME}@${DIGEST}"
+            docker pull --platform linux/amd64 "$ref"
+          else
+            ref="local/ubuntu-hardened:${TARGET}"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      # ----------------------------------------------------------------- test
+      - name: Image policy tests
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          TARGET: ${{ matrix.target }}
+        run: ./tests/test-image.sh "$REF" "$TARGET"
+
+      # ----------------------------------------------------------------- SBOM
+      - name: SBOM (SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.ref.outputs.ref }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-artifact: false
+          dependency-snapshot: false
+
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.ref.outputs.ref }}
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-artifact: false
+          dependency-snapshot: false
+
+      # ----------------------------------------------------------------- scan
+      # Two independent scanners/databases. Both gate on fixable HIGH+CRITICAL.
+      # Grype scans the SBOM we are about to attest, so the gate and the
+      # published inventory cannot drift.
+      - name: Grype scan (gate)
+        id: grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: sbom.spdx.json
+          grype-version: ${{ env.GRYPE_VERSION }}
+          config: policy/grype.yaml
+          vex: policy/vex.openvex.json
+          only-fixed: true
+          severity-cutoff: high
+          fail-build: true
+          output-format: sarif
+          output-file: grype.sarif
+
+      - name: Trivy scan (gate)
+        if: always() && steps.ref.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ steps.ref.outputs.ref }}
+          trivy-config: policy/trivy.yaml
+          format: sarif
+          output: trivy.sarif
+          limit-severities-for-sarif: true
+          exit-code: "1"
+
+      - name: Full vulnerability report (non-gating)
+        if: always() && steps.ref.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: sbom
+          scan-ref: sbom.cdx.json
+          format: json
+          output: vulns-all.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+
+      - name: Upload Grype SARIF
+        if: always() && hashFiles('grype.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: grype.sarif
+          category: grype-${{ matrix.target }}
+
+      - name: Upload Trivy SARIF
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-${{ matrix.target }}
+
+      # -------------------------------------------------- sign + attest + tag
+      - name: Sign image (Sigstore keyless)
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+        run: cosign sign --yes --recursive "$REF"
+
+      - name: Attest SBOMs and VEX (cosign / in-toto)
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          cosign attest --yes --type spdxjson   --predicate sbom.spdx.json "$REF"
+          cosign attest --yes --type cyclonedx  --predicate sbom.cdx.json  "$REF"
+          cosign attest --yes --type openvex    --predicate policy/vex.openvex.json "$REF"
+
+      - name: Attest SBOM (GitHub)
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Attest build provenance (SLSA, GitHub)
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify signature before tagging
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          cosign verify "$REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$IDENTITY" > /dev/null
+
+      - name: Apply tags
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          args=()
+          while IFS= read -r t; do [ -n "$t" ] && args+=(-t "$t"); done <<< "$TAGS"
+          # Single source => carbon copy, digest (and therefore signatures) unchanged.
+          docker buildx imagetools create "${args[@]}" "${IMAGE_NAME}@${DIGEST}"
+          {
+            echo "### ${IMAGE_NAME} (${TARGET})"
+            echo "Digest: \`${DIGEST}\`"
+            echo '```'; echo "$TAGS"; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SBOMs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-${{ matrix.target }}
+          path: |
+            sbom.spdx.json
+            sbom.cdx.json
+            grype.sarif
+            trivy.sarif
+            vulns-all.json
+          if-no-files-found: ignore
+          retention-days: 90

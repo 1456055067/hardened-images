@@ -1,0 +1,9 @@
+// Hardened apt defaults
+APT::Install-Recommends "false";
+APT::Install-Suggests "false";
+APT::Get::AllowUnauthenticated "false";
+Acquire::AllowInsecureRepositories "false";
+Acquire::AllowDowngradeToInsecureRepositories "false";
+Acquire::Check-Valid-Until "true";
+APT::Sandbox::User "_apt";
+DPkg::Options { "--force-confdef"; "--force-confold"; };

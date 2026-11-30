@@ -1,0 +1,22 @@
+# Keeps every pinned SHA and digest current. Updates arrive as PRs, which run
+# the full build + scan gate before merge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7 # don't adopt brand-new releases immediately
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: docker
+    directory: /images/ubuntu-26.04
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: "base"

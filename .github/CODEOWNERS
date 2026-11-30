@@ -1,0 +1,5 @@
+# Replace @OWNER/... with real teams before enabling "Require review from Code Owners".
+*                       @OWNER/platform
+/images/                @OWNER/platform @OWNER/security
+/policy/                @OWNER/security
+/.github/               @OWNER/security

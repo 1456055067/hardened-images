@@ -1,0 +1,20 @@
+# Trivy policy used by the CI gate.
+severity:
+  - HIGH
+  - CRITICAL
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+vulnerability:
+  ignore-unfixed: true
+  vex:
+    - policy/vex.openvex.json
+pkg:
+  types:
+    - os
+    - library
+db:
+  repository:
+    - mirror.gcr.io/aquasec/trivy-db:2

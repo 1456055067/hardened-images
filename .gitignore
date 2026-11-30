@@ -1,0 +1,5 @@
+out/
+*.sarif
+sbom.*.json
+vulns-all.json
+.DS_Store

@@ -1,0 +1,12 @@
+# Grype policy. The CI gate uses: only-fixed, severity-cutoff=high.
+# Every ignore MUST carry a reason and an owner, and should prefer a VEX
+# statement in vex.openvex.json (which is published as an attestation) over a
+# local ignore here (which is not).
+check-for-app-update: false
+match-upstream-kernel-headers: false
+ignore:
+  # Kernel CVEs are not exploitable via the container image; the host kernel
+  # is what runs. linux-libc-dev only ships headers.
+  - package:
+      name: linux-libc-dev
+    reason: "Kernel headers only; container uses host kernel"

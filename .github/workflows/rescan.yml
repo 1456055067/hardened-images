@@ -1,0 +1,82 @@
+# Re-scan the *published* images every day with fresh vulnerability data.
+# New CVEs appear after publish; this surfaces them in Code Scanning and opens
+# an issue even on days the nightly build is blocked.
+name: rescan
+
+on:
+  schedule:
+    - cron: "47 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/ubuntu-hardened
+  TRIVY_VERSION: v0.76.2
+  GRYPE_VERSION: v0.122.1
+  TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2
+
+jobs:
+  rescan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ["26.04", "26.04-runtime"]
+    permissions:
+      contents: read         # checkout policy files
+      packages: read         # pull from GHCR
+      security-events: write # SARIF upload
+      issues: write          # file an issue on new fixable CVEs
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Grype
+        id: grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ env.IMAGE_NAME }}:${{ matrix.tag }}
+          grype-version: ${{ env.GRYPE_VERSION }}
+          config: policy/grype.yaml
+          vex: policy/vex.openvex.json
+          only-fixed: true
+          severity-cutoff: high
+          fail-build: true
+          output-format: sarif
+          output-file: grype.sarif
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: always() && hashFiles('grype.sarif') != ''
+        with:
+          sarif_file: grype.sarif
+          category: rescan-${{ matrix.tag }}
+
+      - name: Open issue on new fixable CVEs
+        if: failure() && steps.grype.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Fixable HIGH/CRITICAL CVEs in ${IMAGE_NAME}:${TAG}"
+          if ! gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q .; then
+            gh issue create --title "$title" --label security \
+              --body "The daily rescan found fixable HIGH/CRITICAL vulnerabilities in the published image. See ${RUN_URL} and the Code Scanning tab. The nightly build will republish once fixes are in the archive."
+          fi
